@@ -121,7 +121,7 @@ static object DonePayload(DoneEvent d) => new
     },
 };
 
-app.MapPost("/ask", async (AskRequest req, bool? stream, HttpContext http, RagAnswerService rag, CancellationToken ct) =>
+app.MapPost("/ask", async (AskRequest req, bool? stream, HttpContext http, RagAnswerService rag, ILoggerFactory loggerFactory, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(req.Query)) return Results.Problem("query is required.", statusCode: 400);
     if (req.Query.Length > MaxQueryLength) return Results.Problem($"query is limited to {MaxQueryLength} characters.", statusCode: 400);
@@ -183,7 +183,9 @@ app.MapPost("/ask", async (AskRequest req, bool? stream, HttpContext http, RagAn
     catch (ReindexRequiredException ex) when (!started) { return Results.Problem(ex.Message, statusCode: 409); }
     catch (Exception ex)
     {
-        await Write("error", ex.Message);
+        loggerFactory.CreateLogger("Ask").LogError(ex, "Streaming /ask failed.");
+        if (!started) throw; // nothing sent yet: let UseExceptionHandler return ProblemDetails
+        await Write("error", "The answer could not be completed. See the server logs.");
     }
     return Results.Empty;
 })

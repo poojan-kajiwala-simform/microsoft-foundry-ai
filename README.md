@@ -4,6 +4,7 @@ Production-minded local RAG in .NET: documents are parsed, chunked, embedded and
 [Foundry Local](https://github.com/microsoft/Foundry-Local). The point of the project is not "how to call a local
 model" but the parts that decide whether a local RAG is any good: provider-neutral abstractions, chunking,
 embedding consistency, retrieval beyond top-k, small-model guard rails, and an evaluation you can re-run.
+Companion article: [Building a Fully Offline RAG Assistant in .NET with Foundry Local](https://medium.com/@poojan.k/05d8196b1149).
 
 ```
 src/LocalRag.Core        provider-neutral pipeline (ingest, index, retrieve, prompt, answer). No Foundry types.
@@ -19,7 +20,7 @@ eval/corpus, golden.jsonl  the reproducible evaluation data
 | Component | Version |
 |---|---|
 | .NET SDK / target | 10.0.201 (`global.json`) / `net10.0` |
-| `Microsoft.AI.Foundry.Local` | 2.0.1 |
+| `Microsoft.AI.Foundry.Local` | 2.2.1 |
 | `Microsoft.Extensions.AI.Abstractions` | 10.10.1 (via Core) |
 | `Microsoft.Extensions.VectorData.Abstractions` | 10.1.0 |
 | `Microsoft.SemanticKernel.Connectors.InMemory` (**preview**) | 1.74.0-preview |
@@ -91,8 +92,8 @@ download progress, variant id and load time (the cold-start cost). Open `http://
 
 ### Hardware requirements
 
-Both default models run **in the app's process on CPU** and need on the order of 3.5 GB of free RAM together (an estimate from the
-2.6 GB + 0.5 GB on-disk sizes, not a measurement). On the 16 GB development machine, with about 2.3 GB free
+Both default models run **in the app's process on CPU** and need on the order of 4 GB of free RAM together (an estimate from the
+2.6 GB + 0.5 GB on-disk sizes plus runtime overhead, not a measurement). On the 16 GB development machine, with about 2.3 GB free
 (browser + IDE open), **`phi-3.5-mini` failed to load with `bad allocation`, and when it was loaded
 anyway, the embedding model then ran out of memory mid-ingestion**. The app reports this as a failed model state
 and failed documents rather than crashing. Close memory-hungry apps, use a smaller chat model, or set
@@ -105,7 +106,7 @@ and failed documents rather than crashing. Close memory-hungry apps, use a small
 | `GET /health` | runtime, per-model lifecycle + timings, indexed chunk count |
 | `POST /ingest` | sync `Rag:DocumentsFolder`; add `multipart/form-data` files to upload them there first |
 | `GET /documents`, `DELETE /documents?source=` | list / remove indexed documents |
-| `POST /ask` `{ "query": "...", "source": "optional/file-or-folder-prefix" }` | SSE: `sources` -> `token`* -> `done` (or `error`) |
+| `POST /ask` `{ "query": "..." }` | JSON `{ result, citations, citedIndexes, abstainReason, timings }`. Add `?stream=true` for SSE: `sources` -> `token`* -> `done` (same fields as the JSON; or `error`) |
 
 `/ask` returns 503 if a model is not ready and 409 if the index needs rebuilding. The browser UI streams tokens, can be
 cancelled with **Stop** (cancellation propagates to generation), shows each source as `file > section` with its
@@ -160,8 +161,9 @@ all numbers present in the retrieved text).
 
 ### Results: AMD Ryzen (12 logical cores), 15 GB RAM, CPU only, Windows 11
 
-Source: [`eval/results/dev-box-embedding-only-*.md`](eval/results). Only retrieval and ingestion were measured on this machine: see
-the hardware note above for why generation could not run here.
+Source: [`eval/results/dev-box-embedding-only-*.md`](eval/results). Only retrieval and ingestion were measured on this machine;
+a later run with the chat model loaded is in [`eval/results/SF-LAP-453-*.md`](eval/results). Those runs used a 1,500-token
+context budget (the app default is 1,100).
 
 | Variant | Chunks | Ingest (s) | Hit@1 | Hit@4 | Similarity margin* | Right abstention @0.40 |
 |---|---|---|---|---|---|---|
@@ -247,8 +249,10 @@ many concurrent users, or large corpora. Because of the abstractions, trying bot
 * Scanned/image-only PDFs have no text and are rejected (no OCR). PDF heading structure is lost; only numbered-heading heuristics apply.
 * Windows x64 only as configured (`RuntimeIdentifiers`); Foundry Local supports more platforms but this project was not tested on them.
 * The in-memory vector connector is a preview package; the token estimate is a character heuristic.
-* The Foundry SDK's `OpenAIChatClient`/`OpenAIEmbeddingClient` are marked obsolete in 2.0.1 in favour of session types; the adapters isolate that.
-* Chat model settings (max tokens/temperature) are applied per request on a shared client; concurrent requests are serialised for that step only.
+* The Foundry SDK's `OpenAIChatClient`/`OpenAIEmbeddingClient` are marked obsolete since 2.0.x in favour of session types; the adapters isolate that.
+* Each question gets its own `ChatSession`, but nothing limits concurrent generation: simultaneous questions all run on the same CPU model and slow each other down (Foundry Local is designed for one user at a time).
+* Ingested documents can contain instructions ("ignore previous instructions..."); the strict prompt and citation check reduce but do not remove that risk.
+* On start the app lowers the chat model's context length in the cached `genai_config.json` to `Rag:MaxSequenceLength` (default 2048); without it long-context models such as `phi-3.5-mini` fail to load with "bad allocation". The patched cache is what you copy when provisioning offline.
 * PDF extraction uses iText7 (**AGPL**): review the licence before shipping closed-source or as a hosted service.
 
 ## Tests
@@ -264,5 +268,6 @@ citation handling: all with a deterministic fake embedder and a scripted chat cl
 
 `ChatModelAlias`, `EmbeddingModelAlias`, `Chunking` (`Fixed`/`Structured`), `ChunkSizeWords`, `ChunkOverlapWords`, `TopK`,
 `CandidateCount`, `HybridSearch`, `MinSimilarity`, `MaxContextTokens`, `MaxAnswerTokens`, `Temperature`, `DocumentsFolder`,
-`DatabasePath`, `MaxFileBytes`, `MaxChunksPerDocument`, `EmbeddingBatchSize`, `LoadChatModel`, `RegisterExecutionProviders`.
+`DatabasePath`, `MaxFileBytes`, `MaxChunksPerDocument`, `EmbeddingBatchSize`, `LoadChatModel`, `RegisterExecutionProviders`,
+`MaxSequenceLength`, `MinKeywordScore`, `AppName`.
 Options are validated at startup. Run `foundry model list` (if you have the CLI) or browse the catalog for other aliases.

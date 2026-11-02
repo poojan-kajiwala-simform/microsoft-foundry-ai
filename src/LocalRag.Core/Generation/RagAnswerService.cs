@@ -79,7 +79,7 @@ public sealed partial class RagAnswerService(
             .Distinct().Order().ToList();
         var declined = visible.Replace('’', '\'').Contains("don't have enough information", StringComparison.OrdinalIgnoreCase);
 
-        yield return new DoneEvent(text, citations, cited, declined ? AbstainReasons.ModelDeclined : null,
+        yield return new DoneEvent(visible, citations, cited, declined ? AbstainReasons.ModelDeclined : null,
             new(retrievalTime, firstToken, total.Elapsed, fragments));
     }
 }

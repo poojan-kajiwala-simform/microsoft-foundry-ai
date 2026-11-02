@@ -44,7 +44,7 @@ public sealed class FoundryLocalService : IHostedService
     private CancellationTokenSource? _cts;
     private Task _loadTask = Task.CompletedTask;
 
-    // Session API (SDK 2.x). The embeddings session is stateless and safe to share. Chat sessions accumulate turn
+    // Session API (SDK 2.x). The embeddings session is shared across requests: it carries no turn history, and concurrent use worked in testing, but the SDK does not document thread safety. Chat sessions accumulate turn
     // history, so the chat adapter creates one per request from this loaded model instead of sharing a session.
     internal IModel? ChatModel { get; private set; }
     internal EmbeddingsSession? Embeddings { get; private set; }
@@ -182,7 +182,7 @@ public sealed class FoundryLocalService : IHostedService
             }
             if (current == 0) return;
             await File.WriteAllTextAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct);
-            _logger.LogInformation("Capped '{Alias}' context {From} -> {To} to fit the KV cache in memory.", model.Alias, current, _options.MaxSequenceLength);
+            _logger.LogWarning("Patched {File} for '{Alias}': context {From} -> {To} to fit the KV cache in memory. Re-applied on every start; remove if the SDK adds a load-time option.", path, model.Alias, current, _options.MaxSequenceLength);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

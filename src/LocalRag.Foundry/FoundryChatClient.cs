@@ -23,7 +23,8 @@ internal sealed class FoundryChatClient(FoundryLocalService foundry) : IChatClie
         session.SetStreaming(true);
         session.SetOptions(new RequestOptions
         {
-            Search = new SearchOptions { MaxOutputTokens = options?.MaxOutputTokens, Temperature = options?.Temperature },        });
+            Search = new SearchOptions { MaxOutputTokens = options?.MaxOutputTokens, Temperature = options?.Temperature },
+        });
 
         using var request = new Request();
         foreach (var message in messages) request.AddItem(ToFoundry(message));
