@@ -46,6 +46,11 @@ public sealed class FoundryLocalService : IHostedService
 
     // Session API (SDK 2.x). The embeddings session is shared across requests: it carries no turn history, and concurrent use worked in testing, but the SDK does not document thread safety. Chat sessions accumulate turn
     // history, so the chat adapter creates one per request from this loaded model instead of sharing a session.
+    // One request at a time per model: queues concurrent callers instead of letting them fight over the same CPU
+    // (chat) or rely on undocumented thread safety (embeddings).
+    internal SemaphoreSlim ChatGate { get; } = new(1, 1);
+    internal SemaphoreSlim EmbeddingGate { get; } = new(1, 1);
+
     internal IModel? ChatModel { get; private set; }
     internal EmbeddingsSession? Embeddings { get; private set; }
 

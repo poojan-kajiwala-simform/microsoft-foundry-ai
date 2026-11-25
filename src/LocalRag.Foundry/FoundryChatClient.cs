@@ -17,6 +17,10 @@ internal sealed class FoundryChatClient(FoundryLocalService foundry) : IChatClie
     {
         foundry.EnsureReady(chat: true);
 
+        // Queue behind any generation already running; the gate is held until the stream is fully consumed or disposed.
+        await foundry.ChatGate.WaitAsync(cancellationToken);
+        try
+        {
         // A session keeps its own turn history and sampling options, so each request gets a fresh one: concurrent
         // requests can never see each other's settings or messages.
         using var session = new ChatSession(foundry.ChatModel!);
@@ -37,6 +41,8 @@ internal sealed class FoundryChatClient(FoundryLocalService foundry) : IChatClie
                 yield return new ChatResponseUpdate(ChatRole.Assistant, text.Text);
         }
         using var final = await stream.FinalResponse;
+        }
+        finally { foundry.ChatGate.Release(); }
     }
 
     private static MessageItem ToFoundry(MeaiChatMessage m)

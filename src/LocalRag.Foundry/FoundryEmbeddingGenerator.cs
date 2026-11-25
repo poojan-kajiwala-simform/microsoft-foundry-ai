@@ -18,10 +18,16 @@ internal sealed class FoundryEmbeddingGenerator(FoundryLocalService foundry) : I
         using var request = new Request();
         foreach (var input in inputs) request.AddItem(new TextItem(input)); // the request owns each item and disposes it
 
-        using var response = await foundry.Embeddings!.ProcessRequestAsync(request, cancellationToken);
-        // One tensor per input, in input order.
-        foreach (var item in response)
-            if (item is TensorItem tensor) result.Add(new Embedding<float>(tensor.ToArray<float>()));
+        // Serialize access to the shared session (the SDK does not document thread safety).
+        await foundry.EmbeddingGate.WaitAsync(cancellationToken);
+        try
+        {
+            using var response = await foundry.Embeddings!.ProcessRequestAsync(request, cancellationToken);
+            // One tensor per input, in input order.
+            foreach (var item in response)
+                if (item is TensorItem tensor) result.Add(new Embedding<float>(tensor.ToArray<float>()));
+        }
+        finally { foundry.EmbeddingGate.Release(); }
 
         if (result.Count != inputs.Count)
             throw new InvalidOperationException($"Embedding model returned {result.Count} vectors for {inputs.Count} inputs.");
