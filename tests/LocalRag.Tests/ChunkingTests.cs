@@ -116,16 +116,18 @@ public class PromptBuilderTests
         var builder = new PromptBuilder(Microsoft.Extensions.Options.Options.Create(new LocalRag.Core.RagOptions { MaxContextTokens = 50 }));
         var prompt = builder.Build("q?", [Chunk(1, 500)]);
         Assert.Single(prompt.Included);
-        Assert.True(prompt.Messages[0].Text!.Length < 1000); // truncated to fit
+        Assert.True(prompt.Messages[1].Text!.Length < 1000); // truncated to fit
     }
 
     [Fact]
     public void Prompt_numbers_sources_and_includes_the_abstain_instruction()
     {
         var builder = new PromptBuilder(Microsoft.Extensions.Options.Options.Create(new LocalRag.Core.RagOptions()));
-        var system = builder.Build("q?", [Chunk(1, 5), Chunk(2, 5)]).Messages[0].Text!;
-        Assert.Contains("[1] (f1.md › S1)", system);
-        Assert.Contains("[2] (f2.md › S2)", system);
+        var messages = builder.Build("q?", [Chunk(1, 5), Chunk(2, 5)]).Messages;
+        var system = messages[0].Text!;
+        var user = messages[1].Text!;
+        Assert.Contains("[1] (f1.md › S1)", user);
+        Assert.Contains("[2] (f2.md › S2)", user);
         Assert.Contains(PromptBuilder.AbstainPhrase, system);
     }
 }

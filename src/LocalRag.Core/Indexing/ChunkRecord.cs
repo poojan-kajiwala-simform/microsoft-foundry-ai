@@ -13,6 +13,10 @@ public sealed class ChunkRecord
     public string Source { get; set; } = string.Empty;
     public string? Section { get; set; }
     public int ChunkIndex { get; set; }
+    /// <summary>First page (1-based) for paginated sources (PDF); null otherwise.</summary>
+    public int? Page { get; set; }
+    /// <summary>Last page when the chunk spans a page break; null when it is the same as <see cref="Page"/>.</summary>
+    public int? PageEnd { get; set; }
     public string Content { get; set; } = string.Empty;
     public ReadOnlyMemory<float> Embedding { get; set; }
 }

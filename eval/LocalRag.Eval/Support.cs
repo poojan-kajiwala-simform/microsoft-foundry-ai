@@ -14,11 +14,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LocalRag.Eval;
 
-public sealed record GoldenQuestion(string Id, string Question, bool Answerable, string? ExpectedSource = null, string? Evidence = null, string[]? AnswerKeywords = null);
+/// <param name="Hard">Unanswerable question on the same topic as the corpus (e.g. a day-trip per diem when the policy only covers overnight trips). These pass the similarity gate, so only the model can decline them.</param>
+public sealed record GoldenQuestion(string Id, string Question, bool Answerable, string? ExpectedSource = null, string? Evidence = null, string[]? AnswerKeywords = null, bool Hard = false);
 
 public sealed record GenRow(
     GoldenQuestion Q, string Answer, string Declined, double RetrievalMs, double? TtftMs, double TotalS,
-    double? FragmentsPerSecond, bool? KeywordsOk, bool? CitedExpected, bool? Grounded, double? JudgeScore);
+    double? FragmentsPerSecond, bool? KeywordsOk, bool? CitedExpected, bool? Grounded, double? JudgeScore, string? Warning = null);
 
 /// <summary>One complete pipeline (own SQLite file + index) so chunking/retrieval variants can be compared side by side on shared models.</summary>
 public sealed class Stack

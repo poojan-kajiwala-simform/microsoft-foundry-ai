@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 namespace LocalRag.Core.Storage;
 
 /// <summary>A chunk as persisted: text, provenance and its (L2-normalised) embedding.</summary>
-public sealed record StoredChunk(string Id, string Source, string? Section, int ChunkIndex, string Content, float[] Embedding);
+public sealed record StoredChunk(string Id, string Source, string? Section, int ChunkIndex, string Content, float[] Embedding, int? Page = null, int? PageEnd = null);
 
 /// <summary>
 /// Durable source of truth (single SQLite file). The in-memory vector index is rebuilt from here at startup,
@@ -56,6 +56,21 @@ public sealed class SqliteChunkRepository
             CREATE INDEX IF NOT EXISTS IX_Chunks_Source ON Chunks(Source);
             """;
         await command.ExecuteNonQueryAsync(ct);
+
+        // Databases created before page numbers existed: add the columns in place (old rows keep NULL pages until re-ingested).
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var info = connection.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(Chunks)";
+            await using var reader = await info.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) existing.Add(reader.GetString(1));
+        }
+        foreach (var column in new[] { "Page", "PageEnd" }.Where(c => !existing.Contains(c)))
+        {
+            await using var alter = connection.CreateCommand();
+            alter.CommandText = $"ALTER TABLE Chunks ADD COLUMN {column} INTEGER NULL";
+            await alter.ExecuteNonQueryAsync(ct);
+        }
     }
 
     public async Task<string?> GetMetaAsync(string key, CancellationToken ct = default)
@@ -110,7 +125,9 @@ public sealed class SqliteChunkRepository
 
         await using var insert = connection.CreateCommand();
         insert.Transaction = tx;
-        insert.CommandText = "INSERT INTO Chunks (Id, Source, Section, ChunkIndex, Content, Embedding) VALUES ($id, $s, $sec, $i, $c, $e)";
+        insert.CommandText = "INSERT INTO Chunks (Id, Source, Section, ChunkIndex, Content, Embedding, Page, PageEnd) VALUES ($id, $s, $sec, $i, $c, $e, $p, $pe)";
+        var page = insert.Parameters.Add("$p", SqliteType.Integer);
+        var pageEnd = insert.Parameters.Add("$pe", SqliteType.Integer);
         var id = insert.Parameters.Add("$id", SqliteType.Text);
         var source = insert.Parameters.Add("$s", SqliteType.Text);
         var section = insert.Parameters.Add("$sec", SqliteType.Text);
@@ -123,6 +140,8 @@ public sealed class SqliteChunkRepository
             source.Value = chunk.Source;
             section.Value = (object?)chunk.Section ?? DBNull.Value;
             index.Value = chunk.ChunkIndex;
+            page.Value = (object?)chunk.Page ?? DBNull.Value;
+            pageEnd.Value = (object?)chunk.PageEnd ?? DBNull.Value;
             content.Value = chunk.Content;
             embedding.Value = ToBytes(chunk.Embedding);
             await insert.ExecuteNonQueryAsync(ct);
@@ -154,13 +173,14 @@ public sealed class SqliteChunkRepository
     {
         await using var connection = await OpenAsync(ct);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Source, Section, ChunkIndex, Content, Embedding FROM Chunks";
+        command.CommandText = "SELECT Id, Source, Section, ChunkIndex, Content, Embedding, Page, PageEnd FROM Chunks";
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
             yield return new StoredChunk(
                 reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-                reader.GetInt32(3), reader.GetString(4), ToFloats((byte[])reader["Embedding"]));
+                reader.GetInt32(3), reader.GetString(4), ToFloats((byte[])reader["Embedding"]),
+                reader.IsDBNull(6) ? null : reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetInt32(7));
         }
     }
 

@@ -28,7 +28,7 @@ public sealed class IngestionPipeline(
     private readonly SemaphoreSlim _runGate = new(1, 1);
 
     public string ConfigSignature =>
-        $"{EmbeddingHelpers.ModelId(embedder, _options)}|{_options.Chunking}|{_options.ChunkSizeWords}|{_options.ChunkOverlapWords}";
+        $"{EmbeddingHelpers.ModelId(embedder, _options)}|{_options.Chunking}|{_options.ChunkSizeWords}|{_options.ChunkOverlapWords}|chunker-v{StructureAwareChunker.Version}|extract-v{TextExtractor.Version}";
 
     /// <summary>Syncs a folder: adds new files, updates changed ones, skips unchanged ones and removes vanished ones.</summary>
     public Task<IngestReport> SyncFolderAsync(string folder, CancellationToken ct = default)
@@ -100,7 +100,8 @@ public sealed class IngestionPipeline(
                     continue;
                 }
 
-                var pieces = chunker.Chunk(text);
+                var isMarkdown = Path.GetExtension(file.Source).Equals(".md", StringComparison.OrdinalIgnoreCase);
+                var pieces = chunker.Chunk(text, isMarkdown);
                 if (pieces.Count > _options.MaxChunksPerDocument)
                 {
                     failures.Add(new(file.Source, $"Too large: {pieces.Count} chunks exceeds the limit of {_options.MaxChunksPerDocument}."));
@@ -119,6 +120,8 @@ public sealed class IngestionPipeline(
                     Source = file.Source,
                     Section = p.Section,
                     ChunkIndex = p.Index,
+                    Page = p.Page,
+                    PageEnd = p.PageEnd,
                     Content = p.Content,
                     Embedding = vectors[i],
                 }).ToList();
@@ -207,7 +210,7 @@ public sealed class IngestionPipeline(
     }
 
     private static StoredChunk ToStored(ChunkRecord r) =>
-        new(r.Id, r.Source, r.Section, r.ChunkIndex, r.Content, r.Embedding.ToArray());
+        new(r.Id, r.Source, r.Section, r.ChunkIndex, r.Content, r.Embedding.ToArray(), r.Page, r.PageEnd);
 
     private static async Task<string> HashAsync(string path, CancellationToken ct)
     {

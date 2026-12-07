@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace LocalRag.Core.Generation;
 
-/// <summary>Query pipeline: retrieve → confidence gate → grounded prompt → streamed generation → citation check.</summary>
+/// <summary>Query pipeline: retrieve → confidence gate → grounded prompt → streamed generation → citation-number check (not a support check).</summary>
 public sealed partial class RagAnswerService(
     Retriever retriever,
     PromptBuilder promptBuilder,
@@ -47,7 +47,7 @@ public sealed partial class RagAnswerService(
 
         var prompt = promptBuilder.Build(question, retrieval.Chunks);
         var citations = prompt.Included
-            .Select((c, i) => new Citation(i + 1, c.Chunk.Source, c.Chunk.Section, Math.Round(c.Similarity, 3), c.Chunk.Content))
+            .Select((c, i) => new Citation(i + 1, c.Chunk.Source, c.Chunk.Section, Math.Round(c.Similarity, 3), c.Chunk.Content, c.Chunk.Page, c.Chunk.PageEnd))
             .ToList();
 
         var chatOptions = new ChatOptions { MaxOutputTokens = _options.MaxAnswerTokens, Temperature = _options.Temperature };
@@ -71,15 +71,20 @@ public sealed partial class RagAnswerService(
         }
 
         var text = answer.ToString();
-        // Reasoning models may emit <think>…</think>; citations are validated against the visible answer only.
+        // Reasoning models may emit <think>…</think>; citations are checked against the visible answer only.
         var visible = ThinkBlock().Replace(text, "");
+        // This only checks that a cited number points at an excerpt that was in the prompt (so "[7]" with 4 sources is
+        // dropped). It does NOT check that the excerpt supports the claim next to it.
         var cited = CitationMarker().Matches(visible)
-            .Select(m => int.Parse(m.Groups[1].Value))
+            .Select(m => int.TryParse(m.Groups[1].Value, out var n) ? n : 0)
             .Where(n => n >= 1 && n <= citations.Count)
             .Distinct().Order().ToList();
         var declined = visible.Replace('’', '\'').Contains("don't have enough information", StringComparison.OrdinalIgnoreCase);
 
+        // An answer with no valid citation is not tied to any source: say so instead of letting it look normal.
+        var warning = !declined && cited.Count == 0 ? AnswerWarnings.NoValidCitations : null;
+
         yield return new DoneEvent(visible, citations, cited, declined ? AbstainReasons.ModelDeclined : null,
-            new(retrievalTime, firstToken, total.Elapsed, fragments));
+            new(retrievalTime, firstToken, total.Elapsed, fragments), warning);
     }
 }

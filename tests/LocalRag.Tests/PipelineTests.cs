@@ -229,7 +229,7 @@ public class RetrievalAndAnswerTests
         Assert.Equal([1], done.CitedIndexes);
         Assert.Null(done.AbstainReason);
         Assert.NotNull(done.Timings.FirstToken);
-        Assert.Contains("[1] (returns.md › Returns › Refunds)", chat.LastMessages![0].Text);
+        Assert.Contains("[1] (returns.md › Returns › Refunds)", chat.LastMessages![1].Text);
     }
 
     [Fact]

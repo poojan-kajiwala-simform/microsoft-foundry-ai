@@ -112,6 +112,7 @@ static object DonePayload(DoneEvent d) => new
     citations = d.Retrieved,
     citedIndexes = d.CitedIndexes,
     abstainReason = d.AbstainReason,
+    warning = d.Warning, // "no-valid-citations": the answer cites nothing that exists, so verify it against the sources
     timings = new
     {
         retrievalMs = (long)d.Timings.Retrieval.TotalMilliseconds,

@@ -36,6 +36,7 @@
   </form>
   <div class="card" id="result" hidden>
     <div id="answer"></div>
+    <div class="abstain" id="warning" hidden></div>
     <div id="sources"></div>
     <div class="meta" id="timings"></div>
   </div>
@@ -82,7 +83,7 @@ $('form').onsubmit = async e => {
   e.preventDefault();
   const query = $('q').value.trim(); if (!query) return;
   controller = new AbortController();
-  $('result').hidden = false; $('answer').textContent = ''; $('answer').className = ''; $('sources').innerHTML = ''; $('timings').textContent = '';
+  $('result').hidden = false; $('answer').textContent = ''; $('answer').className = ''; $('sources').innerHTML = ''; $('timings').textContent = ''; $('warning').hidden = true;
   $('ask').hidden = true; $('stop').hidden = false;
   let cited = [], retrieved = [];
   try {
@@ -103,6 +104,10 @@ $('form').onsubmit = async e => {
           const d = JSON.parse(data);
           if (!$('answer').textContent) $('answer').textContent = d.result;
           cited = d.citedIndexes ?? [];
+          if (d.warning === 'no-valid-citations') {
+            $('warning').textContent = '⚠ This answer cites no source, so nothing in it is tied to your documents. Check it against the sources below before relying on it.';
+            $('warning').hidden = false;
+          }
           render(d.citations?.length ? d.citations : retrieved, cited);
           if (d.timings) $('timings').textContent = `retrieval ${d.timings.retrievalMs} ms · first token ${d.timings.firstTokenMs ?? '–'} ms · total ${d.timings.totalMs} ms`;
         }
@@ -117,7 +122,7 @@ function render(list, citedIdx) {
   for (const c of list) {
     const div = document.createElement('div'); div.className = 'src' + (citedIdx.includes(c.index) ? ' cited' : '');
     const b = document.createElement('b'); b.textContent = `[${c.index}] ${c.source}`;
-    div.append(b, c.section ? ` › ${c.section}` : '', ` · similarity ${c.similarity}`);
+    div.append(b, c.section ? ` › ${c.section}` : '', c.pageLabel ? ` · ${c.pageLabel}` : '', ` · similarity ${c.similarity}`);
     $('sources').append(div);
   }
 }

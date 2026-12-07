@@ -63,7 +63,7 @@ internal sealed class IndexHydrator(SqliteChunkRepository repository, VectorInde
         await foreach (var c in repository.LoadAllChunksAsync(ct))
         {
             if (!byDocument.TryGetValue(c.Source, out var list)) byDocument[c.Source] = list = [];
-            list.Add(new ChunkRecord { Id = c.Id, Source = c.Source, Section = c.Section, ChunkIndex = c.ChunkIndex, Content = c.Content, Embedding = c.Embedding });
+            list.Add(new ChunkRecord { Id = c.Id, Source = c.Source, Section = c.Section, ChunkIndex = c.ChunkIndex, Page = c.Page, PageEnd = c.PageEnd, Content = c.Content, Embedding = c.Embedding });
         }
         foreach (var (source, records) in byDocument) await index.ReplaceDocumentAsync(source, records, ct);
         logger.LogInformation("Loaded {Chunks} chunks from {Documents} documents into the index ({Dims} dimensions).", index.Count, byDocument.Count, dims);

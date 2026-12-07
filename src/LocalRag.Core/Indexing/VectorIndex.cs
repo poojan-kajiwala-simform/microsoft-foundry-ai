@@ -38,6 +38,8 @@ public sealed class VectorIndex
                 new VectorStoreDataProperty(nameof(ChunkRecord.Source), typeof(string)) { IsIndexed = true },
                 new VectorStoreDataProperty(nameof(ChunkRecord.Section), typeof(string)),
                 new VectorStoreDataProperty(nameof(ChunkRecord.ChunkIndex), typeof(int)),
+                new VectorStoreDataProperty(nameof(ChunkRecord.Page), typeof(int?)),
+                new VectorStoreDataProperty(nameof(ChunkRecord.PageEnd), typeof(int?)),
                 new VectorStoreDataProperty(nameof(ChunkRecord.Content), typeof(string)),
                 new VectorStoreVectorProperty(nameof(ChunkRecord.Embedding), typeof(ReadOnlyMemory<float>), dimensions)
                 {

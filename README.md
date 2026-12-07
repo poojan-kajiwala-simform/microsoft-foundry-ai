@@ -106,10 +106,10 @@ and failed documents rather than crashing. Close memory-hungry apps, use a small
 | `GET /health` | runtime, per-model lifecycle + timings, indexed chunk count |
 | `POST /ingest` | sync `Rag:DocumentsFolder`; add `multipart/form-data` files to upload them there first |
 | `GET /documents`, `DELETE /documents?source=` | list / remove indexed documents |
-| `POST /ask` `{ "query": "..." }` | JSON `{ result, citations, citedIndexes, abstainReason, timings }`. Add `?stream=true` for SSE: `sources` -> `token`* -> `done` (same fields as the JSON; or `error`) |
+| `POST /ask` `{ "query": "..." }` | JSON `{ result, citations, citedIndexes, abstainReason, warning, timings }` (`warning: "no-valid-citations"` when the answer cites no real source). Add `?stream=true` for SSE: `sources` -> `token`* -> `done` (same fields as the JSON; or `error`) |
 
 `/ask` returns 503 if a model is not ready and 409 if the index needs rebuilding. The browser UI streams tokens, can be
-cancelled with **Stop** (cancellation propagates to generation), shows each source as `file > section` with its
+cancelled with **Stop** (cancellation propagates to generation), shows each source as `file > section, p. N` (pages for PDFs) with its
 similarity, and highlights the sources the answer actually cited.
 
 ## Ingestion
@@ -117,7 +117,7 @@ similarity, and highlights the sources the answer actually cited.
 * **Idempotent.** Files are keyed by relative path (`a/policy.md` and `b/policy.md` do not collide) and a SHA-256 of their
   bytes. Re-running skips unchanged files (no re-embedding: see the "Re-run" column below), replaces changed ones in a
   single SQLite transaction (a crash leaves the old version intact), and removes documents whose file was deleted.
-  A change of chunking settings or embedding model also re-indexes.
+  A change of chunking settings, extraction logic or embedding model also re-indexes.
 * **One bad file never aborts the run.** Unparseable files, empty/scanned PDFs, files over `MaxFileBytes` (20 MB) and
   documents over `MaxChunksPerDocument` (2000) are reported per file in `failures`.
 * **Chunking** (`Rag:Chunking`):
@@ -125,7 +125,8 @@ similarity, and highlights the sources the answer actually cited.
   * `Structured` (default): splits on Markdown/DOCX headings and "3. Warranty"-style numbered headings, packs whole
     paragraphs up to the size limit, falls back to a window only for oversized paragraphs, and prefixes every chunk
     with its heading path (and a short document title if there is one). The path is both embedded and shown as the
-    citation section.
+    citation section. A numbered line beside another numbered line is a list step, never a heading, and numbered lines in `.md` files are never headings.
+  * **Extraction cleanup:** PDF pages are tracked so citations carry a page number; repeated running headers/footers are stripped; Word tables become one `Column: value` line per row; Word headings are detected by outline level (not only the English `Heading N` style name).
   * Whole-document embedding fails because one vector must represent every topic in the file; queries then match
     "the document" weakly and the prompt receives far more text than the answer needs.
 
@@ -139,7 +140,7 @@ similarity, and highlights the sources the answer actually cited.
 3. **Token budget.** Chunks are added in rank order until `MaxContextTokens` (~4 chars/token estimate) is spent; the best chunk
    is always kept (truncated if necessary).
 4. **Grounded, cited prompt.** Numbered sources, "cite like [1]", an exact abstain phrase. After generation the answer's `[n]`
-   markers are validated against the real sources (invented numbers are ignored) and a model-side refusal is flagged.
+   markers are checked against the excerpts in the prompt (a number with no matching excerpt is ignored), a model-side refusal is flagged, and an answer with no valid citation at all gets `warning: "no-valid-citations"`. The check does not verify that a cited excerpt supports the claim.
 
 Not implemented (deliberately, to be honest about scope): reranking with a cross-encoder, per-document permissions
 (this is a single-user design), query rewriting.
@@ -154,7 +155,7 @@ dotnet run --project eval/LocalRag.Eval -c Release -- --Rag:RegisterExecutionPro
 ```
 
 Any `--Rag:Key=Value` overrides configuration. Reports land in `eval/results/`. Data: `eval/corpus` (3 short documents
-with a fictional field-engineering handbook) and `eval/golden.jsonl` (12 answerable, 4 unanswerable questions, each
+with a fictional field-engineering handbook) and `eval/golden.jsonl` (12 answerable, 4 off-topic unanswerable, and 16 same-topic "hard" unanswerable questions marked `"hard": true`, each
 with an expected source and an evidence phrase). `--judge` uses the local chat model as the LLM judge, so its scores are
 indicative only; the default groundedness check is a deterministic heuristic (valid citation + most answer words and
 all numbers present in the retrieved text).
@@ -187,8 +188,8 @@ How to read this honestly:
 * **Calibrating `MinSimilarity`:** answerable top scores ranged 0.43-0.69 and unanswerable ones up to 0.39 for the structured
   variant. The 0.40 default sits in a 0.04 gap, which is why the model-side refusal instruction is kept as a second line of defence. Re-run the
   eval on your documents and set the threshold from your own distribution.
-* **Ingestion is slow on CPU:** ~0.5-0.7 chunks/s (about 1.5 s per ~300-word chunk) on this machine, while the machine was
-  low on memory. An unchanged re-run takes milliseconds. Ingesting thousands of chunks is a minutes-to-hours job; plan for it,
+* **Ingestion is slow on CPU:** about 30-55 words/s on this machine (a full ~250-word chunk takes ~4.4 s; the 0.7 chunks/s in the table is for ~50-word chunks), while the machine was
+  low on memory. An unchanged re-run takes milliseconds. A 100-page handbook (~40,000 words) takes roughly 12-22 minutes; plan for it,
   or use a GPU/NPU profile.
 * Process working set after ingestion: ~890 MB with only the embedding model loaded.
 * Cold start: embedding model load 3.3 s (cached); `phi-3.5-mini` load 27 s when memory allowed (one run).
@@ -246,12 +247,13 @@ many concurrent users, or large corpora. Because of the abstractions, trying bot
 
 * CPU-only by default; generation speed and ingestion throughput are modest (see results). GPU/NPU: `Rag:RegisterExecutionProviders=true`, unmeasured here.
 * Both models need to fit in RAM together (see hardware note).
-* Scanned/image-only PDFs have no text and are rejected (no OCR). PDF heading structure is lost; only numbered-heading heuristics apply.
+* Scanned/image-only PDFs have no text and are rejected (no OCR). PDF heading structure is lost (only numbered-heading heuristics apply), PDF tables are not reconstructed, and only PDFs carry page numbers. Running headers/footers are removed when they repeat on at least half the pages (3+ page documents only).
 * Windows x64 only as configured (`RuntimeIdentifiers`); Foundry Local supports more platforms but this project was not tested on them.
 * The in-memory vector connector is a preview package; the token estimate is a character heuristic.
 * The Foundry SDK's `OpenAIChatClient`/`OpenAIEmbeddingClient` are marked obsolete since 2.0.x in favour of session types; the adapters isolate that.
 * Each question gets its own `ChatSession`, but nothing limits concurrent generation: simultaneous questions all run on the same CPU model and slow each other down (Foundry Local is designed for one user at a time).
-* Ingested documents can contain instructions ("ignore previous instructions..."); the strict prompt and citation check reduce but do not remove that risk.
+* Ingested documents can contain instructions ("ignore previous instructions..."). Document text is sent in the user message (never the system message) with a rule that excerpts are data, which reduces but does not remove that risk. Only ingest documents you trust.
+* **Offline restart is untested.** The app asks the SDK for the model catalog at every start; if that needs the network, already-downloaded models will not load offline. Check: run once online until `/health` shows both models `Ready`, disconnect the network, restart, ingest a file and ask a question.
 * On start the app lowers the chat model's context length in the cached `genai_config.json` to `Rag:MaxSequenceLength` (default 2048); without it long-context models such as `phi-3.5-mini` fail to load with "bad allocation". The patched cache is what you copy when provisioning offline.
 * PDF extraction uses iText7 (**AGPL**): review the licence before shipping closed-source or as a hosted service.
 
@@ -260,7 +262,7 @@ many concurrent users, or large corpora. Because of the abstractions, trying bot
 ```powershell
 dotnet test
 ```
-Covers chunking, BM25, token budgeting, idempotent ingestion (no re-embedding, update, delete, bad files, size limits,
+Covers chunking (including numbered checklists and page tracking), PDF/DOCX extraction (header stripping, tables, non-English headings), page numbers through storage, prompt-injection layout, the no-citation warning, BM25, token budgeting, idempotent ingestion (no re-embedding, update, delete, bad files, size limits,
 embedding-model change), restart hydration, retrieval gating/filtering/hybrid, and the answer pipeline's abstention and
 citation handling: all with a deterministic fake embedder and a scripted chat client (no model needed).
 

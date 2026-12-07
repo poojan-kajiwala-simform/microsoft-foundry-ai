@@ -80,7 +80,7 @@ Say($"- Chat model: {(chatAvailable ? $"{foundry.Chat.Alias} (variant `{foundry.
 Say($"- Cold start (this run): embedding load {foundry.Embedding.LoadTime?.TotalSeconds:F1}s" +
     (chatAvailable ? $", chat load {foundry.Chat.LoadTime?.TotalSeconds:F1}s" : "") +
     (foundry.Chat.DownloadTime is null ? " (models were already cached)" : $", chat download {foundry.Chat.DownloadTime?.TotalSeconds:F0}s"));
-Say($"- Corpus: {Directory.GetFiles(corpus).Length} files; golden set: {golden.Count(g => g.Answerable)} answerable + {golden.Count(g => !g.Answerable)} unanswerable questions");
+Say($"- Corpus: {Directory.GetFiles(corpus).Length} files; golden set: {golden.Count(g => g.Answerable)} answerable + {golden.Count(g => !g.Answerable && !g.Hard)} off-topic unanswerable + {golden.Count(g => g.Hard)} same-topic (hard) unanswerable questions");
 Say($"- Config: TopK={baseOptions.TopK}, MinSimilarity={baseOptions.MinSimilarity}, chunk={baseOptions.ChunkSizeWords}w/{baseOptions.ChunkOverlapWords}w overlap, context budget={baseOptions.MaxContextTokens} tokens");
 Say();
 
@@ -154,6 +154,18 @@ foreach (var (name, _, _, _) in variants)
     Say($"| {name} | {hit1}/{answerable.Count} | {hits}/{answerable.Count} ({100.0 * hits / answerable.Count:F0}%) | {mrr / answerable.Count:F2} | {aTop.First() - uTop.Last():+0.00;-0.00} | {aTop.First():F2} / {Median(aTop):F2} | {Median(uTop):F2} / {uTop.Last():F2} | {correct}/{results.Count} | {best:F2} |");
 }
 Say();
+Say("Same-topic (hard) unanswerable questions: the confidence gate cannot be expected to refuse these, because the documents are about the subject. A question that passes the gate is handed to the model, which must decline by itself.");
+Say();
+Say("| Variant | Hard questions | Passed the gate (reach the model) | Refused by the gate | Top similarity median / max |");
+Say("|---|---|---|---|---|");
+foreach (var (name, _, _, _) in variants)
+{
+    var hard = scoresByVariant[name].Where(r => r.Q.Hard).ToList();
+    if (hard.Count == 0) continue;
+    var top = hard.Select(r => r.R.TopSimilarity).OrderBy(x => x).ToList();
+    Say($"| {name} | {hard.Count} | {hard.Count(r => r.R.Confident)} | {hard.Count(r => !r.R.Confident)} | {Median(top):F2} / {top.Last():F2} |");
+}
+Say();
 Say("Misses (best variant):");
 foreach (var (q, r) in scoresByVariant["structured 300w + hybrid"].Where(x => x.Q.Answerable))
 {
@@ -182,14 +194,22 @@ else if (generate)
     }
 
     var ans = rows.Where(r => r.Q.Answerable).ToList();
-    var unans = rows.Where(r => !r.Q.Answerable).ToList();
+    var unans = rows.Where(r => !r.Q.Answerable && !r.Q.Hard).ToList();
+    var hardRows = rows.Where(r => r.Q.Hard).ToList();
     Say();
     Say("| Metric | Value |");
     Say("|---|---|");
     Say($"| Answerable: keyword-correct | {ans.Count(r => r.KeywordsOk == true)}/{ans.Count} |");
     Say($"| Answerable: cites the expected source | {ans.Count(r => r.CitedExpected == true)}/{ans.Count} |");
     Say($"| Answerable: wrongly declined | {ans.Count(r => r.Declined != "-")}/{ans.Count} |");
-    Say($"| Unanswerable: correctly declined | {unans.Count(r => r.Declined != "-")}/{unans.Count} |");
+    Say($"| Unanswerable, off-topic: correctly declined | {unans.Count(r => r.Declined != "-")}/{unans.Count} |");
+    if (hardRows.Count > 0)
+    {
+        Say($"| Unanswerable, same-topic (hard): refused by the gate | {hardRows.Count(r => r.Declined == AbstainReasons.LowConfidence)}/{hardRows.Count} |");
+        Say($"| Unanswerable, same-topic (hard): declined by the model | {hardRows.Count(r => r.Declined == AbstainReasons.ModelDeclined)}/{hardRows.Count} |");
+        Say($"| Unanswerable, same-topic (hard): **answered anyway (made-up or off-document answer)** | {hardRows.Count(r => r.Declined == "-")}/{hardRows.Count} |");
+    }
+    Say($"| Answers with no valid citation (flagged `{AnswerWarnings.NoValidCitations}`) | {rows.Count(r => r.Warning is not null)}/{rows.Count(r => r.Declined == "-")} non-declined |");
     Say($"| Grounded (heuristic) among non-declined | {rows.Count(r => r.Grounded == true)}/{rows.Count(r => r.Grounded is not null)} |");
     if (judge) Say($"| Mean LLM-judge groundedness (1-5; judge is the same small local model: indicative only) | {rows.Where(r => r.JudgeScore is not null).Select(r => r.JudgeScore!.Value).DefaultIfEmpty(double.NaN).Average():F2} |");
     var ttft = rows.Where(r => r.TtftMs is not null).Select(r => r.TtftMs!.Value).OrderBy(x => x).ToList();
@@ -264,5 +284,5 @@ static async Task<GenRow> RunOne(RagAnswerService answers, GoldenQuestion q, Sta
     }
 
     return new GenRow(q, done.Answer, declined, done.Timings.Retrieval.TotalMilliseconds, done.Timings.FirstToken?.TotalMilliseconds,
-        done.Timings.Total.TotalSeconds, fps, keywordsOk, citedExpected, grounded, judgeScore);
+        done.Timings.Total.TotalSeconds, fps, keywordsOk, citedExpected, grounded, judgeScore, done.Warning);
 }

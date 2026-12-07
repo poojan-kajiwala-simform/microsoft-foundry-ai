@@ -14,3 +14,19 @@
 {"id":"u02","question":"How do I configure the VPN client on macOS?","answerable":false}
 {"id":"u03","question":"What was Contoso's revenue last year?","answerable":false}
 {"id":"u04","question":"Who won the 2018 football world cup?","answerable":false}
+{"id":"h01","question":"What is the meal per diem for a day trip with no overnight stay?","answerable":false,"hard":true}
+{"id":"h02","question":"Are tips and gratuities reimbursable on a business trip?","answerable":false,"hard":true}
+{"id":"h03","question":"How much can I claim for checked baggage fees on a flight?","answerable":false,"hard":true}
+{"id":"h04","question":"Can I claim laundry costs when a trip lasts more than a week?","answerable":false,"hard":true}
+{"id":"h05","question":"What is the maximum daily rate allowed for a rental car?","answerable":false,"hard":true}
+{"id":"h06","question":"How many days does finance take to pay out an approved expense report?","answerable":false,"hard":true}
+{"id":"h07","question":"At what noise level is double hearing protection required?","answerable":false,"hard":true}
+{"id":"h08","question":"What is the maximum weight an engineer may lift alone on site?","answerable":false,"hard":true}
+{"id":"h09","question":"How much water must I drink each hour when it is 30 degrees outside?","answerable":false,"hard":true}
+{"id":"h10","question":"How often must two engineers working together check in with dispatch?","answerable":false,"hard":true}
+{"id":"h11","question":"What should I do if a lithium battery pack catches fire?","answerable":false,"hard":true}
+{"id":"h12","question":"What is the on-call stipend for working a public holiday?","answerable":false,"hard":true}
+{"id":"h13","question":"What does error code PX-5500 mean?","answerable":false,"hard":true}
+{"id":"h14","question":"How often are status updates required during a Severity 3 incident?","answerable":false,"hard":true}
+{"id":"h15","question":"How long are postmortems kept in the engineering wiki before they are archived?","answerable":false,"hard":true}
+{"id":"h16","question":"Who must the on-call engineer escalate a Severity 2 incident to?","answerable":false,"hard":true}
